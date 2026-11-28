@@ -1,0 +1,50 @@
+name: Human authorship policy
+
+on:
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.merge_group.head_sha || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  human-authorship-policy:
+    name: human-authorship-policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: false
+
+      - name: Reject AI author, committer, and co-author attribution
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          MERGE_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          checker_path=.github/scripts/check_human_authorship.py
+          trusted_sha="${PR_BASE_SHA:-}"
+          if [[ "$EVENT_NAME" == merge_group ]]; then trusted_sha="${MERGE_BASE_SHA:-}"; fi
+          if [[ -n "$trusted_sha" ]] && git cat-file -e "${trusted_sha}:${checker_path}" 2>/dev/null; then
+            trusted_checker="$RUNNER_TEMP/check_human_authorship.py"
+            git show "${trusted_sha}:${checker_path}" > "$trusted_checker"
+            checker_path="$trusted_checker"
+          fi
+          python3 "$checker_path"
